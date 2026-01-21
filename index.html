@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Controla tus suscripciones y evita gastos hormiga digitales">
+    <meta name="theme-color" content="#667eea">
+    
+    <title>Control de Suscripciones - No más gastos hormiga</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+    
+    <!-- Apple Touch Icons -->
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    
+    <!-- OG Tags para compartir en redes -->
+    <meta property="og:title" content="Control de Suscripciones">
+    <meta property="og:description" content="Evitá gastos hormiga digitales. Controlá Netflix, Spotify, Gym y más.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://tu-dominio.com/preview.png">
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        
+        /* Estilos para el botón de instalación */
+        .install-prompt {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 30px;
+            border-radius: 50px;
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+            z-index: 10000;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            font-weight: bold;
+            cursor: pointer;
+            animation: slideUp 0.3s ease-out;
+        }
+        
+        @keyframes slideUp {
+            from {
+                transform: translateX(-50%) translateY(100px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(-50%) translateY(0);
+                opacity: 1;
+            }
+        }
+        
+        .install-prompt.show {
+            display: flex;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <!-- Botón de instalación PWA -->
+    <div id="installPrompt" class="install-prompt">
+        <span>📱</span>
+        <span>Instalá la app en tu dispositivo</span>
+        <button id="installBtn" style="background: white; color: #667eea; padding: 8px 20px; border-radius: 20px; border: none; font-weight: bold; margin-left: 10px;">
+            Instalar
+        </button>
+        <button id="dismissBtn" style="background: transparent; color: white; padding: 8px 15px; border: none; cursor: pointer;">
+            ✕
+        </button>
+    </div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        
+        function GestorSuscripciones() {
+          const [suscripciones, setSuscripciones] = useState([]);
+          const [mostrarFormulario, setMostrarFormulario] = useState(false);
+          const [editando, setEditando] = useState(null);
+          const [notificacionesActivas, setNotificacionesActivas] = useState(false);
+          
+          const [nuevaSuscripcion, setNuevaSuscripcion] = useState({
+            nombre: '',
+            monto: '',
+            moneda: 'ARS',
+            frecuencia: 'mensual',
+            proximoCobro: '',
+            categoria: 'streaming',
+            descripcion: '',
+            activa: true
+          });
+
+          const categorias = {
+            streaming: { icon: '🎬', color: 'bg-red-500/20 border-red-500' },
+            gimnasio: { icon: '💪', color: 'bg-green-500/20 border-green-500' },
+            software: { icon: '💻', color: 'bg-blue-500/20 border-blue-500' },
+            nube: { icon: '☁️', color: 'bg-purple-500/20 border-purple-500' },
+            musica: { icon: '🎵', color: 'bg-pink-500/20 border-pink-500' },
+            educacion: { icon: '📚', color: 'bg-yellow-500/20 border-yellow-500' },
+            otro: { icon: '📦', color: 'bg-gray-500/20 border-gray-500' }
+          };
+
+          useEffect(() => {
+            const cargarDatos = async () => {
+              try {
+                const datos = await window.storage?.get('suscripciones');
+                if (datos && datos.value) {
+                  setSuscripciones(JSON.parse(datos.value));
+                }
+              } catch (error) {
+                console.log('Sin datos previos');
+              }
+            };
+            cargarDatos();
+            verificarNotificaciones();
+            const interval = setInterval(verificarNotificaciones, 60000);
+            return () => clearInterval(interval);
+          }, []);
+
+          useEffect(() => {
+            if (suscripciones.length > 0) {
+              guardarEnStorage();
+            }
+          }, [suscripciones]);
+
+          const guardarEnStorage = async () => {
+            try {
+              await window.storage?.set('suscripciones', JSON.stringify(suscripciones));
+            } catch (error) {
+              console.log('Error guardando:', error);
+            }
+          };
+
+          const agregarSuscripcion = () => {
+            if (!nuevaSuscripcion.nombre || !nuevaSuscripcion.monto || !nuevaSuscripcion.proximoCobro) {
+              alert('Por favor completá todos los campos obligatorios');
+              return;
+            }
+
+            if (editando !== null) {
+              const actualizadas = [...suscripciones];
+              actualizadas[editando] = {
+                ...nuevaSuscripcion,
+                id: suscripciones[editando].id,
+                fechaCreacion: suscripciones[editando].fechaCreacion
+              };
+              setSuscripciones(actualizadas);
+              setEditando(null);
+            } else {
+              const nueva = {
+                ...nuevaSuscripcion,
+                id: Date.now(),
+                fechaCreacion: new Date().toISOString()
+              };
+              setSuscripciones([...suscripciones, nueva]);
+            }
+
+            setNuevaSuscripcion({
+              nombre: '',
+              monto: '',
+              moneda: 'ARS',
+              frecuencia: 'mensual',
+              proximoCobro: '',
+              categoria: 'streaming',
+              descripcion: '',
+              activa: true
+            });
+            setMostrarFormulario(false);
+          };
+
+          const eliminarSuscripcion = (id) => {
+            if (window.confirm('¿Estás seguro de eliminar esta suscripción?')) {
+              setSuscripciones(suscripciones.filter(s => s.id !== id));
+            }
+          };
+
+          const editarSuscripcion = (index) => {
+            setNuevaSuscripcion(suscripciones[index]);
+            setEditando(index);
+            setMostrarFormulario(true);
+          };
+
+          const toggleActiva = (id) => {
+            setSuscripciones(suscripciones.map(s => 
+              s.id === id ? { ...s, activa: !s.activa } : s
+            ));
+          };
+
+          const verificarNotificaciones = () => {
+            const hoy = new Date();
+            suscripciones.forEach(sub => {
+              if (!sub.activa) return;
+              const fechaCobro = new Date(sub.proximoCobro);
+              const diasRestantes = Math.ceil((fechaCobro - hoy) / (1000 * 60 * 60 * 24));
+              if (diasRestantes <= 3 && diasRestantes >= 0) {
+                if ('Notification' in window && Notification.permission === 'granted') {
+                  new Notification('💰 Cobro próximo', {
+                    body: `${sub.nombre} se cobrará en ${diasRestantes} día(s) - $${sub.monto}`
+                  });
+                }
+              }
+            });
+          };
+
+          const solicitarPermisosNotificacion = async () => {
+            if ('Notification' in window) {
+              const permission = await Notification.requestPermission();
+              if (permission === 'granted') {
+                setNotificacionesActivas(true);
+                alert('✅ Notificaciones activadas! Te avisaremos 3 días antes de cada cobro.');
+              }
+            } else {
+              alert('Tu navegador no soporta notificaciones');
+            }
+          };
+
+          const calcularTotalMensual = () => {
+            return suscripciones.filter(s => s.activa).reduce((total, sub) => {
+              const monto = parseFloat(sub.monto);
+              if (sub.frecuencia === 'mensual') return total + monto;
+              if (sub.frecuencia === 'anual') return total + (monto / 12);
+              if (sub.frecuencia === 'trimestral') return total + (monto / 3);
+              return total;
+            }, 0);
+          };
+
+          const calcularTotalAnual = () => {
+            return suscripciones.filter(s => s.activa).reduce((total, sub) => {
+              const monto = parseFloat(sub.monto);
+              if (sub.frecuencia === 'mensual') return total + (monto * 12);
+              if (sub.frecuencia === 'anual') return total + monto;
+              if (sub.frecuencia === 'trimestral') return total + (monto * 4);
+              return total;
+            }, 0);
+          };
+
+          const obtenerProximosCobros = () => {
+            const hoy = new Date();
+            return suscripciones.filter(s => s.activa)
+              .map(sub => ({
+                ...sub,
+                diasRestantes: Math.ceil((new Date(sub.proximoCobro) - hoy) / (1000 * 60 * 60 * 24))
+              }))
+              .filter(sub => sub.diasRestantes >= 0 && sub.diasRestantes <= 7)
+              .sort((a, b) => a.diasRestantes - b.diasRestantes)
+              .slice(0, 5);
+          };
+
+          const obtenerEstadisticasPorCategoria = () => {
+            const stats = {};
+            suscripciones.filter(s => s.activa).forEach(sub => {
+              if (!stats[sub.categoria]) {
+                stats[sub.categoria] = { total: 0, cantidad: 0 };
+              }
+              const montoMensual = sub.frecuencia === 'mensual' ? parseFloat(sub.monto) :
+                                  sub.frecuencia === 'anual' ? parseFloat(sub.monto) / 12 :
+                                  parseFloat(sub.monto) / 3;
+              stats[sub.categoria].total += montoMensual;
+              stats[sub.categoria].cantidad += 1;
+            });
+            return stats;
+          };
+
+          const proximosCobros = obtenerProximosCobros();
+          const totalMensual = calcularTotalMensual();
+          const totalAnual = calcularTotalAnual();
+          const statsPorCategoria = obtenerEstadisticasPorCategoria();
+
+          return (
+            <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 p-4 md:p-6">
+              <div className="max-w-7xl mx-auto space-y-6">
+                
+                <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div>
+                      <h1 className="text-3xl font-bold text-white flex items-center gap-3">
+                        💳 Control de Suscripciones
+                      </h1>
+                      <p className="text-purple-200 mt-2">Evitá gastos hormiga digitales</p>
+                    </div>
+                    <div className="flex gap-3 flex-wrap">
+                      <button
+                        onClick={solicitarPermisosNotificacion}
+                        className={`px-6 py-3 rounded-xl font-bold transition flex items-center gap-2 ${
+                          notificacionesActivas ? 'bg-green-600 hover:bg-green-700' : 'bg-yellow-600 hover:bg-yellow-700'
+                        } text-white`}
+                      >
+                        🔔 {notificacionesActivas ? 'Notif. ON' : 'Activar Notif.'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMostrarFormulario(!mostrarFormulario);
+                          setEditando(null);
+                          setNuevaSuscripcion({
+                            nombre: '', monto: '', moneda: 'ARS', frecuencia: 'mensual',
+                            proximoCobro: '', categoria: 'streaming', descripcion: '', activa: true
+                          });
+                        }}
+                        className="px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold transition flex items-center gap-2"
+                      >
+                        ➕ Nueva Suscripción
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-4 gap-4">
+                  <div className="bg-gradient-to-br from-blue-500/20 to-blue-600/20 backdrop-blur-lg rounded-2xl p-6 border border-blue-500/30">
+                    <div className="flex items-center gap-3 mb-2">
+                      <span className="text-2xl">💰</span>
+                      <span className="text-blue-300 text-sm">Gasto Mensual</span>
+                    </div>
+                    <div className="text-white text-3xl font-bold">
+                      ${totalMensual.toLocaleString('es-AR', {maximumFractionDigits: 0})}
+                    </div>
+                  </div>
+
+                  <div className="bg-gradient-to-br from-purple-500/20 to-purple-600/20 backdrop-blur-lg rounded-2xl p-6 border border-purple-500/30">
+                    <div className="flex items-center gap-3 mb-2">
+                      <span className="text-2xl">📈</span>
+                      <span className="text-purple-300 text-sm">Gasto Anual</span>
+                    </div>
+                    <div className="text-white text-3xl font-bold">
+                      ${totalAnual.toLocaleString('es-AR', {maximumFractionDigits: 0})}
+                    </div>
+                  </div>
+
+                  <div className="bg-gradient-to-br from-green-500/20 to-green-600/20 backdrop-blur-lg rounded-2xl p-6 border border-green-500/30">
+                    <div className="flex items-center gap-3 mb-2">
+                      <span className="text-2xl">💳</span>
+                      <span className="text-green-300 text-sm">Suscripciones</span>
+                    </div>
+                    <div className="text-white text-3xl font-bold">
+                      {suscripciones.filter(s => s.activa).length}
+                    </div>
+                    <div className="text-green-300 text-sm mt-1">
+                      {suscripciones.filter(s => !s.activa).length} pausadas
+                    </div>
+                  </div>
+
+                  <div className="bg-gradient-to-br from-orange-500/20 to-orange-600/20 backdrop-blur-lg rounded-2xl p-6 border border-orange-500/30">
+                    <div className="flex items-center gap-3 mb-2">
+                      <span className="text-2xl">⚠️</span>
+                      <span className="text-orange-300 text-sm">Próximos Cobros</span>
+                    </div>
+                    <div className="text-white text-3xl font-bold">
+                      {proximosCobros.length}
+                    </div>
+                    <div className="text-orange-300 text-sm mt-1">En 7 días</div>
+                  </div>
+                </div>
+
+                {mostrarFormulario && (
+                  <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                    <div className="flex items-center justify-between mb-6">
+                      <h2 className="text-2xl font-bold text-white">
+                        {editando !== null ? '✏️ Editar Suscripción' : '➕ Nueva Suscripción'}
+                      </h2>
+                      <button onClick={() => { setMostrarFormulario(false); setEditando(null); }}
+                        className="text-white hover:text-red-400 transition text-2xl">✕</button>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-white block mb-2">Nombre del Servicio *</label>
+                        <input type="text" value={nuevaSuscripcion.nombre}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, nombre: e.target.value})}
+                          placeholder="Netflix, Spotify, Gym..."
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30 placeholder-white/50"/>
+                      </div>
+
+                      <div>
+                        <label className="text-white block mb-2">Categoría</label>
+                        <select value={nuevaSuscripcion.categoria}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, categoria: e.target.value})}
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30">
+                          <option value="streaming">🎬 Streaming</option>
+                          <option value="musica">🎵 Música</option>
+                          <option value="gimnasio">💪 Gimnasio</option>
+                          <option value="software">💻 Software</option>
+                          <option value="nube">☁️ Almacenamiento</option>
+                          <option value="educacion">📚 Educación</option>
+                          <option value="otro">📦 Otro</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-white block mb-2">Monto *</label>
+                        <input type="number" value={nuevaSuscripcion.monto}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, monto: e.target.value})}
+                          placeholder="0" className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30 placeholder-white/50"/>
+                      </div>
+
+                      <div>
+                        <label className="text-white block mb-2">Moneda</label>
+                        <select value={nuevaSuscripcion.moneda}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, moneda: e.target.value})}
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30">
+                          <option value="ARS">ARS $</option>
+                          <option value="USD">USD $</option>
+                          <option value="EUR">EUR €</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-white block mb-2">Frecuencia de Cobro</label>
+                        <select value={nuevaSuscripcion.frecuencia}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, frecuencia: e.target.value})}
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30">
+                          <option value="mensual">Mensual</option>
+                          <option value="trimestral">Trimestral</option>
+                          <option value="anual">Anual</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-white block mb-2">Próximo Cobro *</label>
+                        <input type="date" value={nuevaSuscripcion.proximoCobro}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, proximoCobro: e.target.value})}
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30"/>
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className="text-white block mb-2">Descripción (opcional)</label>
+                        <input type="text" value={nuevaSuscripcion.descripcion}
+                          onChange={(e) => setNuevaSuscripcion({...nuevaSuscripcion, descripcion: e.target.value})}
+                          placeholder="Plan Premium, Familiar, etc..."
+                          className="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30 placeholder-white/50"/>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3 mt-6">
+                      <button onClick={agregarSuscripcion}
+                        className="flex-1 bg-purple-600 hover:bg-purple-700 text-white py-3 px-6 rounded-lg font-bold transition">
+                        ✓ {editando !== null ? 'Actualizar' : 'Agregar Suscripción'}
+                      </button>
+                      <button onClick={() => { setMostrarFormulario(false); setEditando(null); }}
+                        className="bg-gray-600 hover:bg-gray-700 text-white py-3 px-6 rounded-lg font-bold transition">
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {proximosCobros.length > 0 && (
+                  <div className="bg-orange-500/20 backdrop-blur-lg rounded-2xl p-6 border border-orange-500/30">
+                    <h2 className="text-2xl font-bold text-white mb-4 flex items-center gap-2">
+                      ⚠️ Próximos Cobros
+                    </h2>
+                    <div className="space-y-3">
+                      {proximosCobros.map(sub => (
+                        <div key={sub.id} className="bg-black/30 p-4 rounded-lg flex items-center justify-between">
+                          <div className="flex items-center gap-4">
+                            <span className="text-3xl">{categorias[sub.categoria].icon}</span>
+                            <div>
+                              <div className="text-white font-bold">{sub.nombre}</div>
+                              <div className="text-orange-300 text-sm">
+                                {sub.diasRestantes === 0 ? '¡HOY!' : 
+                                 sub.diasRestantes === 1 ? 'Mañana' :
+                                 `En ${sub.diasRestantes} días`}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-white text-xl font-bold">
+                              {sub.moneda} ${parseFloat(sub.monto).toLocaleString()}
+                            </div>
+                            <div className="text-orange-300 text-sm">
+                              {new Date(sub.proximoCobro).toLocaleDateString('es-AR')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {Object.keys(statsPorCategoria).length > 0 && (
+                  <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                    <h2 className="text-2xl font-bold text-white mb-4">📊 Gastos por Categoría (Mensual)</h2>
+                    <div className="grid md:grid-cols-3 gap-4">
+                      {Object.entries(statsPorCategoria).map(([cat, data]) => (
+                        <div key={cat} className={`${categorias[cat].color} backdrop-blur-lg rounded-xl p-4 border`}>
+                          <div className="flex items-center gap-3 mb-2">
+                            <span className="text-3xl">{categorias[cat].icon}</span>
+                            <div>
+                              <div className="text-white font-bold capitalize">{cat}</div>
+                              <div className="text-white/70 text-sm">{data.cantidad} servicio(s)</div>
+                            </div>
+                          </div>
+                          <div className="text-white text-2xl font-bold">
+                            ${data.total.toLocaleString('es-AR', {maximumFractionDigits: 0})}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                  <h2 className="text-2xl font-bold text-white mb-4">📋 Todas las Suscripciones</h2>
+                  
+                  {suscripciones.length === 0 ? (
+                    <div className="text-center py-12">
+                      <div className="text-6xl mb-4">💳</div>
+                      <p className="text-white/50 text-lg">No tenés suscripciones registradas</p>
+                      <p className="text-white/30 mt-2">Agregá tu primera suscripción para comenzar</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {suscripciones.map((sub, index) => (
+                        <div key={sub.id}
+                          className={`${categorias[sub.categoria].color} backdrop-blur-lg rounded-xl p-4 border transition ${
+                            !sub.activa ? 'opacity-50' : ''
+                          }`}>
+                          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                            <div className="flex items-center gap-4 flex-1">
+                              <span className="text-4xl">{categorias[sub.categoria].icon}</span>
+                              <div className="flex-1">
+                                <div className="flex items-center gap-3">
+                                  <h3 className="text-white font-bold text-xl">{sub.nombre}</h3>
+                                  {!sub.activa && (
+                                    <span className="bg-gray-600 text-white text-xs px-2 py-1 rounded">PAUSADA</span>
+                                  )}
+                                </div>
+                                {sub.descripcion && (
+                                  <p className="text-white/70 text-sm">{sub.descripcion}</p>
+                                )}
+                                <div className="flex gap-4 mt-2 text-sm text-white/80">
+                                  <span>📅 Próximo: {new Date(sub.proximoCobro).toLocaleDateString('es-AR')}</span>
+                                  <span className="capitalize">{sub.frecuencia}</span>
+                                </div>
+                              </div>
+                            </div>
+                            
+                            <div className="flex items-center gap-4 w-full md:w-auto">
+                              <div className="text-right flex-1 md:flex-initial">
+                                <div className="text-white text-2xl font-bold">
+                                  {sub.moneda} ${parseFloat(sub.monto).toLocaleString()}
+                                </div>
+                                <div className="text-white/70 text-sm">
+                                  {sub.frecuencia === 'mensual' ? 'por mes' :
+                                   sub.frecuencia === 'anual' ? 'por año' : 'por trimestre'}
+                                </div>
+                              </div>
+                              
+                              <div className="flex gap-2">
+                                <button onClick={() => toggleActiva(sub.id)}
+                                  className={`p-2 rounded-lg transition ${
+                                    sub.activa ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-600 hover:bg-gray-700'
+                                  } text-white`} title={sub.activa ? 'Pausar' : 'Activar'}>
+                                  {sub.activa ? '⏸' : '▶'}
+                                </button>
+                                <button onClick={() => editarSuscripcion(index)}
+                                  className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition" title="Editar">
+                                  ✏️
+                                </button>
+                                <button onClick={() => eliminarSuscripcion(sub.id)}
+                                  className="p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition" title="Eliminar">
+                                  🗑️
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-blue-500/20 backdrop-blur-lg rounded-2xl p-6 border border-blue-500/30">
+                  <h3 className="text-xl font-bold text-white mb-3 flex items-center gap-2">
+                    💡 Tips para ahorrar
+                  </h3>
+                  <ul className="text-blue-200 space-y-2">
+                    <li>• Revisá si realmente usás todos los servicios activos</li>
+                    <li>• Considerá planes anuales (suelen tener descuento)</li>
+                    <li>• Compartí suscripciones familiares cuando sea posible</li>
+                    <li>• Pausá servicios que no uses temporalmente</li>
+                    <li>• Aprovechá períodos de prueba gratuitos antes de suscribirte</li>
+                  </ul>
+                </div>
+
+              </div>
+            </div>
+          );
+        }
+
+        // Render
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<GestorSuscripciones />);
+    </script>
+
+    <script>
+        // PWA Installation
+        let deferredPrompt;
+        const installPrompt = document.getElementById('installPrompt');
+        const installBtn = document.getElementById('installBtn');
+        const dismissBtn = document.getElementById('dismissBtn');
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            
+            // Mostrar el prompt después de 5 segundos
+            setTimeout(() => {
+                installPrompt.classList.add('show');
+            }, 5000);
+        });
+
+        installBtn.addEventListener('click', async () => {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                const { outcome } = await deferredPrompt.userChoice;
+                console.log(`User response: ${outcome}`);
+                deferredPrompt = null;
+                installPrompt.classList.remove('show');
+            }
+        });
+
+        dismissBtn.addEventListener('click', () => {
+            installPrompt.classList.remove('show');
+        });
+
+        // Register Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js')
+                    .then(registration => console.log('SW registered'))
+                    .catch(err => console.log('SW registration failed'));
+            });
+        }
+
+        // Instalar storage API si no existe
+        if (!window.storage) {
+            window.storage = {
+                async get(key) {
+                    const data = localStorage.getItem(key);
+                    return data ? { key, value: data } : null;
+                },
+                async set(key, value) {
+                    localStorage.setItem(key, value);
+                    return { key, value };
+                },
+                async delete(key) {
+                    localStorage.removeItem(key);
+                    return { key, deleted: true };
+                }
+            };
+        }
+    </script>
+</body>
+</html>
